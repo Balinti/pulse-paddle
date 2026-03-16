@@ -1,0 +1,1057 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Pulse Paddle - Free HTML5 Game</title>
+  <meta name="description" content="Play Pulse Paddle - Tap the paddle rhythmically to keep the ball alive as timers shrink and visuals pulse.">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#0a0a1a">
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Pulse Paddle - Free HTML5 Game">
+  <meta property="og:description" content="Tap to toggle SOLID/GHOST and time perfect bounces. Fill the Pulse Meter for burst bonuses!">
+  <meta property="og:url" content="https://balinti.github.io/pulse-paddle/">
+  <meta property="og:image" content="https://balinti.github.io/pulse-paddle/og-image.png">
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Pulse Paddle - Free HTML5 Game">
+  <meta name="twitter:description" content="Tap to toggle SOLID/GHOST and time perfect bounces. Fill the Pulse Meter for burst bonuses!">
+  <meta name="twitter:image" content="https://balinti.github.io/pulse-paddle/og-image.png">
+
+  <link rel="canonical" href="https://balinti.github.io/pulse-paddle/">
+
+  <!-- AdSense -->
+  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-4099346100621490" crossorigin="anonymous"></script>
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #0a0a1a;
+      color: #e0e0ff;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      overflow-x: hidden;
+      touch-action: manipulation;
+    }
+
+    #game-shell {
+      width: 100%;
+      max-width: 420px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    #canvas-wrap {
+      position: relative;
+      width: 100%;
+      max-width: 420px;
+      touch-action: manipulation;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      touch-action: manipulation;
+      cursor: pointer;
+    }
+
+    #below-canvas {
+      width: 100%;
+      max-width: 420px;
+      padding: 20px 16px 40px;
+      color: #9090b0;
+      font-size: 14px;
+      line-height: 1.6;
+    }
+
+    #below-canvas h2 {
+      color: #c0b0ff;
+      font-size: 16px;
+      margin-bottom: 8px;
+      margin-top: 18px;
+    }
+
+    #below-canvas h2:first-child { margin-top: 0; }
+
+    #below-canvas ul {
+      padding-left: 18px;
+    }
+
+    #below-canvas li {
+      margin-bottom: 4px;
+    }
+
+    #below-canvas p {
+      margin-bottom: 8px;
+    }
+
+    .highlight { color: #a0e0ff; font-weight: 600; }
+    .gold { color: #ffd060; font-weight: 600; }
+  </style>
+</head>
+<body>
+<div id="game-shell">
+  <div id="canvas-wrap">
+    <canvas id="gc"></canvas>
+  </div>
+
+  <div id="below-canvas">
+    <h2>How to Play</h2>
+    <ul>
+      <li>The ball bounces down toward your paddle. Tap / press Space to toggle the paddle between <span class="highlight">SOLID</span> and <span class="highlight">GHOST</span>.</li>
+      <li>The ball only bounces off a <span class="highlight">SOLID</span> paddle. If you leave it GHOST when the ball arrives, you lose!</li>
+      <li>Chain bounces to build your score. Survive as long as possible through every Phase.</li>
+    </ul>
+
+    <h2>What is "Perfect"?</h2>
+    <p>Toggle to SOLID within <span class="highlight">~0.4 seconds</span> before the ball hits. A <span class="gold">PERFECT</span> banner appears, you earn bonus points, and your combo multiplier climbs: ×1 → ×2 → ×3 → ×5.</p>
+
+    <h2>What is Pulse Burst?</h2>
+    <p>Land enough Perfect hits to fill the <span class="gold">Pulse Meter</span> (the glowing bar). The next successful bounce triggers a <span class="gold">PULSE BURST</span>: massive point bonus, brief slow-motion, split balls are cleared, and the screen erupts with particles and rings.</p>
+
+    <h2>Controls</h2>
+    <ul>
+      <li><span class="highlight">Tap anywhere</span> — toggle paddle state (mobile &amp; desktop)</li>
+      <li><span class="highlight">Space / Enter</span> — toggle paddle state (keyboard)</li>
+      <li>Tap Start screen to begin; tap Game Over screen to retry.</li>
+    </ul>
+
+    <h2>Phases</h2>
+    <p>Every 10 hits unlocks the next Phase with new mechanics: feint flashes, paddle drift, split balls, and speed modulation. Stay sharp!</p>
+  </div>
+</div>
+
+<script>
+(function(){
+'use strict';
+
+// ── Canvas setup ──────────────────────────────────────────────────────────────
+const canvas = document.getElementById('gc');
+const ctx = canvas.getContext('2d');
+const W_LOGIC = 420;
+const H_LOGIC = 750;
+const DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+function resizeCanvas() {
+  const wrap = document.getElementById('canvas-wrap');
+  const cssW = wrap.clientWidth;
+  const cssH = Math.round(cssW * (H_LOGIC / W_LOGIC));
+  canvas.width = cssW * DPR;
+  canvas.height = cssH * DPR;
+  canvas.style.width = cssW + 'px';
+  canvas.style.height = cssH + 'px';
+}
+resizeCanvas();
+
+// Scale factor from logical to physical pixels
+function getScale() {
+  return canvas.width / W_LOGIC;
+}
+
+// ── Constants ──────────────────────────────────────────────────────────────────
+const LS_KEY = 'pulsePaddle.highScore.v1';
+const PADDLE_Y_FRAC = 0.85;          // paddle vertical position (fraction of height)
+const PADDLE_H = 14;
+const PADDLE_W_BASE = 90;
+const BALL_R = 11;
+const PERFECT_WINDOW = 0.4;          // seconds before impact = perfect zone
+const PULSE_METER_MAX = 5;           // perfects needed to fill meter
+const COMBO_TIERS = [1, 2, 3, 5];   // multiplier per streak index (0,1,2,3+)
+const BOUNCE_ANGLES = [-60, -30, 0, 30, 60]; // degrees from vertical
+
+// ── State ─────────────────────────────────────────────────────────────────────
+let state = 'start';  // 'start' | 'playing' | 'gameover'
+let score = 0;
+let highScore = parseInt(localStorage.getItem(LS_KEY) || '0', 10);
+let hits = 0;
+let phase = 0;
+let combo = 0;               // perfect streak count
+let pulseMeter = 0;          // 0..PULSE_METER_MAX
+let pulseReady = false;      // meter full, next hit = burst
+let hue = 200;               // HSL color cycle
+let shakeFrames = 0;
+let shakeIntensity = 0;
+let slowMo = 1.0;            // 1.0 normal, <1 slow-mo
+let slowMoTimer = 0;
+let isPaddleSolid = true;
+let paddleX = W_LOGIC / 2;   // paddle center X (for drift)
+let paddleDriftT = 0;        // time accumulator for sinusoidal drift
+let lastPerfectLabel = '';
+let lastPerfectLabelTimer = 0;
+let comboLabel = '';
+let comboLabelTimer = 0;
+let phaseLabel = '';
+let phaseLabelTimer = 0;
+let splitBallCountdown = 0;  // hits until next split event
+let particles = [];
+let rings = [];
+let balls = [];
+
+// Feint flash state (phase 1+)
+let feintFlash = false;
+let feintTimer = 0;
+
+// ── Ball factory ──────────────────────────────────────────────────────────────
+function makeBall(x, y, vx, vy, isSplit) {
+  return { x, y, vx, vy, isSplit: !!isSplit, splitHitsLeft: isSplit ? 3 : Infinity, trail: [] };
+}
+
+function resetBall() {
+  const speed = getBallSpeed();
+  balls = [makeBall(W_LOGIC / 2, 60, 0, speed)];
+  splitBallCountdown = 8;
+}
+
+function getBallSpeed() {
+  // Base speed increases modestly with phase, capped
+  const base = 280;
+  const phaseBonus = Math.min(phase * 30, 120);
+  // Phase 4: alternate fast/slow modulation
+  if (phase >= 4 && hits % 2 === 1) {
+    return (base + phaseBonus) * 1.25;
+  }
+  return base + phaseBonus;
+}
+
+// ── Paddle Y ──────────────────────────────────────────────────────────────────
+function getPaddleY() { return H_LOGIC * PADDLE_Y_FRAC; }
+
+// ── Particle helpers ──────────────────────────────────────────────────────────
+function spawnParticles(x, y, n, hue, size, speed, life) {
+  for (let i = 0; i < n; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const s = (0.4 + Math.random() * 0.6) * speed;
+    particles.push({
+      x, y,
+      vx: Math.cos(angle) * s,
+      vy: Math.sin(angle) * s,
+      life: (0.5 + Math.random() * 0.5) * life,
+      maxLife: life,
+      r: (0.4 + Math.random() * 0.6) * size,
+      hue: hue + (Math.random() - 0.5) * 40,
+      sat: 80 + Math.random() * 20,
+      lit: 55 + Math.random() * 20
+    });
+  }
+}
+
+function spawnRing(x, y, hue, maxR, life) {
+  rings.push({ x, y, r: 4, maxR, life, maxLife: life, hue });
+}
+
+// ── Game init ─────────────────────────────────────────────────────────────────
+function startGame() {
+  score = 0;
+  hits = 0;
+  phase = 0;
+  combo = 0;
+  pulseMeter = 0;
+  pulseReady = false;
+  hue = 200;
+  shakeFrames = 0;
+  slowMo = 1.0;
+  slowMoTimer = 0;
+  isPaddleSolid = true;
+  paddleX = W_LOGIC / 2;
+  paddleDriftT = 0;
+  lastPerfectLabel = '';
+  lastPerfectLabelTimer = 0;
+  comboLabel = '';
+  comboLabelTimer = 0;
+  phaseLabel = '';
+  phaseLabelTimer = 0;
+  feintFlash = false;
+  feintTimer = 0;
+  particles = [];
+  rings = [];
+  balls = [];
+  resetBall();
+  state = 'playing';
+}
+
+// ── Input ──────────────────────────────────────────────────────────────────────
+function handleInput() {
+  if (state === 'start') {
+    startGame();
+    return;
+  }
+  if (state === 'gameover') {
+    startGame();
+    return;
+  }
+  if (state === 'playing') {
+    isPaddleSolid = !isPaddleSolid;
+  }
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  handleInput();
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Space' || e.code === 'Enter') {
+    e.preventDefault();
+    handleInput();
+  }
+});
+
+// ── Time to impact ─────────────────────────────────────────────────────────────
+function timeToImpact(ball) {
+  const paddleY = getPaddleY();
+  if (ball.vy <= 0) return Infinity; // moving away
+  const dy = paddleY - ball.y;
+  if (dy <= 0) return 0;
+  return dy / (ball.vy * slowMo);
+}
+
+// ── Phase update ───────────────────────────────────────────────────────────────
+function updatePhase() {
+  const newPhase = Math.min(Math.floor(hits / 10), 4);
+  if (newPhase > phase) {
+    phase = newPhase;
+    phaseLabel = 'PHASE ' + phase;
+    phaseLabelTimer = 2.5;
+    // spawn phase-up particles burst
+    spawnParticles(W_LOGIC/2, H_LOGIC/2, 30, hue, 8, 200, 1.0);
+    spawnRing(W_LOGIC/2, H_LOGIC/2, hue, 140, 0.8);
+  }
+}
+
+// ── Bounce angles ─────────────────────────────────────────────────────────────
+function getBounceAngle(hitX, paddleX) {
+  const rel = (hitX - paddleX) / (PADDLE_W_BASE / 2); // -1..1
+  const idx = Math.round((rel + 1) / 2 * (BOUNCE_ANGLES.length - 1));
+  const clamped = Math.max(0, Math.min(BOUNCE_ANGLES.length - 1, idx));
+  return BOUNCE_ANGLES[clamped];
+}
+
+// ── Update ────────────────────────────────────────────────────────────────────
+let lastTime = null;
+
+function update(ts) {
+  if (lastTime === null) lastTime = ts;
+  let rawDt = Math.min((ts - lastTime) / 1000, 0.05);
+  lastTime = ts;
+
+  if (state !== 'playing') return;
+
+  const dt = rawDt * slowMo;
+
+  // Slow-mo decay
+  if (slowMoTimer > 0) {
+    slowMoTimer -= rawDt;
+    if (slowMoTimer <= 0) {
+      slowMo = 1.0;
+      slowMoTimer = 0;
+    } else {
+      slowMo = 0.3;
+    }
+  }
+
+  // Shake decay
+  if (shakeFrames > 0) shakeFrames--;
+
+  // Label timers
+  if (lastPerfectLabelTimer > 0) lastPerfectLabelTimer -= rawDt;
+  if (comboLabelTimer > 0) comboLabelTimer -= rawDt;
+  if (phaseLabelTimer > 0) phaseLabelTimer -= rawDt;
+
+  // Feint flash timer
+  if (feintTimer > 0) {
+    feintTimer -= rawDt;
+    if (feintTimer <= 0) feintFlash = false;
+  }
+
+  // Trigger feint flash (phase 1+) for primary ball
+  if (phase >= 1 && balls.length > 0) {
+    const primary = balls[0];
+    const tti = timeToImpact(primary);
+    if (tti > 0 && tti <= 0.3 && !feintFlash) {
+      feintFlash = true;
+      feintTimer = 0.15;
+    }
+  }
+
+  // Phase 2: paddle drift
+  if (phase >= 2) {
+    paddleDriftT += dt;
+    const driftAmp = 60 + Math.min(phase - 2, 2) * 20;
+    paddleX = W_LOGIC / 2 + Math.sin(paddleDriftT * 1.4) * driftAmp;
+  }
+
+  // Color cycling
+  hue = (hue + rawDt * 20) % 360;
+
+  // Particles update
+  particles = particles.filter(p => p.life > 0);
+  for (const p of particles) {
+    p.x += p.vx * rawDt;
+    p.y += p.vy * rawDt;
+    p.vy += 120 * rawDt; // gravity
+    p.life -= rawDt;
+  }
+
+  // Rings update
+  rings = rings.filter(r => r.life > 0);
+  for (const r of rings) {
+    r.r += (r.maxR - r.r) * 4 * rawDt;
+    r.life -= rawDt;
+  }
+
+  // Balls update
+  const paddleY = getPaddleY();
+
+  for (let bi = balls.length - 1; bi >= 0; bi--) {
+    const ball = balls[bi];
+
+    // Trail
+    ball.trail.push({ x: ball.x, y: ball.y });
+    if (ball.trail.length > 8) ball.trail.shift();
+
+    // Move
+    ball.x += ball.vx * dt;
+    ball.y += ball.vy * dt;
+
+    // Wall bounce (left/right)
+    if (ball.x - BALL_R < 0) {
+      ball.x = BALL_R;
+      ball.vx = Math.abs(ball.vx);
+      spawnParticles(ball.x, ball.y, 5, hue, 4, 80, 0.3);
+    } else if (ball.x + BALL_R > W_LOGIC) {
+      ball.x = W_LOGIC - BALL_R;
+      ball.vx = -Math.abs(ball.vx);
+      spawnParticles(ball.x, ball.y, 5, hue, 4, 80, 0.3);
+    }
+
+    // Top wall bounce
+    if (ball.y - BALL_R < 0) {
+      ball.y = BALL_R;
+      ball.vy = Math.abs(ball.vy);
+      spawnParticles(ball.x, ball.y, 5, hue, 4, 80, 0.3);
+    }
+
+    // Paddle collision
+    const tti = timeToImpact(ball);
+    const impactX = ball.x + ball.vx * tti;
+    const halfW = PADDLE_W_BASE / 2;
+
+    if (ball.vy > 0 && ball.y + BALL_R >= paddleY && ball.y - BALL_R <= paddleY + PADDLE_H) {
+      // Check horizontal overlap
+      if (Math.abs(ball.x - paddleX) <= halfW + BALL_R) {
+        if (!isPaddleSolid) {
+          // Ball passes through — game over
+          triggerGameOver();
+          return;
+        }
+
+        // Bounce!
+        hits++;
+        updatePhase();
+
+        const isPerfect = (tti <= 0 && timeToImpact({ ...ball, vy: -ball.vy }) > PERFECT_WINDOW) ||
+                          checkWasPerfect(ball);
+
+        // Quantized angle
+        const angleDeg = getBounceAngle(ball.x, paddleX);
+        const angleRad = (angleDeg * Math.PI) / 180;
+        const speed = Math.sqrt(ball.vx * ball.vx + ball.vy * ball.vy);
+        ball.vx = Math.sin(angleRad) * speed;
+        ball.vy = -Math.abs(Math.cos(angleRad) * speed);
+        ball.y = paddleY - BALL_R - 1;
+
+        let pts = 10;
+        const wasPerfect = lastHitPerfect(ball);
+
+        if (wasPerfect) {
+          combo++;
+          pulseMeter = Math.min(pulseMeter + 1, PULSE_METER_MAX);
+          if (pulseMeter >= PULSE_METER_MAX) pulseReady = true;
+          const tierIdx = Math.min(combo - 1, COMBO_TIERS.length - 1);
+          const mult = COMBO_TIERS[tierIdx];
+          pts = 10 * mult + 20; // perfect bonus
+          lastPerfectLabel = 'PERFECT ×' + mult;
+          lastPerfectLabelTimer = 1.0;
+          comboLabel = 'COMBO ' + combo;
+          comboLabelTimer = 0.8;
+          spawnParticles(ball.x, paddleY, 18, hue, 6, 160, 0.8);
+          spawnRing(ball.x, paddleY, hue, 70, 0.5);
+          shakeFrames = 4;
+          shakeIntensity = 3;
+        } else {
+          combo = 0;
+        }
+
+        // Pulse Burst
+        if (pulseReady) {
+          pulseReady = false;
+          pulseMeter = 0;
+          pts += 100;
+          slowMo = 0.3;
+          slowMoTimer = 1.2;
+          shakeFrames = 10;
+          shakeIntensity = 8;
+          spawnParticles(ball.x, paddleY, 40, hue, 9, 280, 1.2);
+          spawnRing(ball.x, paddleY, hue, 120, 0.8);
+          spawnRing(ball.x, paddleY, (hue + 60) % 360, 180, 1.0);
+          // Clear split balls
+          balls = balls.filter(b => !b.isSplit);
+          lastPerfectLabel = 'PULSE BURST!';
+          lastPerfectLabelTimer = 1.5;
+        }
+
+        score += pts;
+        if (score > highScore) {
+          highScore = score;
+          localStorage.setItem(LS_KEY, highScore);
+        }
+
+        // Split ball event (phase 3+)
+        if (phase >= 3) {
+          splitBallCountdown--;
+          if (splitBallCountdown <= 0) {
+            splitBallCountdown = 8;
+            // Spawn split ball slightly offset
+            const sb = makeBall(
+              ball.x + (Math.random() - 0.5) * 40,
+              ball.y - 20,
+              ball.vx * 0.85 + (Math.random() - 0.5) * 60,
+              ball.vy * 0.9,
+              true
+            );
+            balls.push(sb);
+            spawnParticles(sb.x, sb.y, 12, (hue + 120) % 360, 6, 120, 0.6);
+          }
+        }
+
+        // Normal hit particles
+        if (!wasPerfect) {
+          spawnParticles(ball.x, paddleY, 8, hue, 4, 100, 0.5);
+          shakeFrames = 2;
+          shakeIntensity = 2;
+        }
+
+        // Adjust speed for new phase
+        const newSpeed = getBallSpeed();
+        const currentSpeed = Math.sqrt(ball.vx * ball.vx + ball.vy * ball.vy);
+        const ratio = newSpeed / currentSpeed;
+        ball.vx *= ratio;
+        ball.vy *= ratio;
+
+        // Handle split ball hit count
+        if (ball.isSplit) {
+          ball.splitHitsLeft--;
+          if (ball.splitHitsLeft <= 0) {
+            balls.splice(bi, 1);
+            continue;
+          }
+        }
+      }
+    }
+
+    // Ball fell below paddle — game over
+    if (ball.y - BALL_R > H_LOGIC + 20) {
+      triggerGameOver();
+      return;
+    }
+  }
+
+  // If no balls (edge case), game over
+  if (balls.length === 0) {
+    triggerGameOver();
+  }
+}
+
+// Track perfect: ball toggled to solid within PERFECT_WINDOW before impact
+let perfectWindowActive = false;
+let perfectBallId = null;
+
+function lastHitPerfect(ball) {
+  // Check if at moment of impact, the toggle happened in perfect window
+  return ball._perfectHit === true;
+}
+
+// We track perfect window by checking in update tick
+// Revised approach: mark ball when toggle happens and tti <= PERFECT_WINDOW
+const origHandleInput = handleInput;
+// Override toggle to mark perfect
+function togglePaddle() {
+  if (state !== 'playing') return;
+  const wasSolid = isPaddleSolid;
+  isPaddleSolid = !isPaddleSolid;
+
+  if (isPaddleSolid) {
+    // Just became solid — check if any ball is in perfect window
+    for (const ball of balls) {
+      if (ball.vy > 0) {
+        const tti2 = timeToImpact(ball);
+        if (tti2 >= 0 && tti2 <= PERFECT_WINDOW) {
+          ball._perfectHit = true;
+        }
+      }
+    }
+  } else {
+    // Became ghost — clear perfect marks
+    for (const ball of balls) {
+      ball._perfectHit = false;
+    }
+  }
+}
+
+// Re-wire input
+canvas.removeEventListener('pointerdown', null);
+canvas.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  if (state === 'start') { startGame(); return; }
+  if (state === 'gameover') { startGame(); return; }
+  togglePaddle();
+});
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Space' || e.code === 'Enter') {
+    e.preventDefault();
+    if (state === 'start') { startGame(); return; }
+    if (state === 'gameover') { startGame(); return; }
+    togglePaddle();
+  }
+});
+
+function checkWasPerfect(ball) {
+  return ball._perfectHit === true;
+}
+
+function triggerGameOver() {
+  state = 'gameover';
+  shakeFrames = 18;
+  shakeIntensity = 12;
+  spawnParticles(W_LOGIC/2, getPaddleY(), 35, hue, 7, 200, 1.5);
+  spawnRing(W_LOGIC/2, getPaddleY(), hue, 160, 1.0);
+}
+
+// ── Draw ──────────────────────────────────────────────────────────────────────
+function draw() {
+  const scale = getScale();
+  const W = W_LOGIC;
+  const H = H_LOGIC;
+
+  ctx.save();
+  ctx.scale(scale, scale);
+
+  // Screen shake
+  if (shakeFrames > 0) {
+    const sx = (Math.random() - 0.5) * shakeIntensity * 2;
+    const sy = (Math.random() - 0.5) * shakeIntensity * 2;
+    ctx.translate(sx, sy);
+  }
+
+  // Background
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#050510');
+  bg.addColorStop(1, '#0d0820');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Grid lines (subtle)
+  ctx.strokeStyle = 'rgba(80,80,160,0.07)';
+  ctx.lineWidth = 1;
+  for (let gx = 0; gx <= W; gx += 42) {
+    ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke();
+  }
+  for (let gy = 0; gy <= H; gy += 42) {
+    ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke();
+  }
+
+  if (state === 'start') {
+    drawStartScreen(W, H);
+  } else if (state === 'gameover') {
+    drawGameElements(W, H);
+    drawGameOverScreen(W, H);
+  } else {
+    drawGameElements(W, H);
+  }
+
+  ctx.restore();
+}
+
+function drawGameElements(W, H) {
+  const paddleY = getPaddleY();
+
+  // Rings
+  for (const r of rings) {
+    const alpha = r.life / r.maxLife;
+    ctx.save();
+    ctx.globalAlpha = alpha * 0.8;
+    ctx.strokeStyle = `hsl(${r.hue},90%,65%)`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Particles
+  for (const p of particles) {
+    const alpha = p.life / p.maxLife;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = `hsl(${p.hue},${p.sat}%,${p.lit}%)`;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r * alpha, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Impact marker line (near paddle)
+  const impactLineY = paddleY - PADDLE_H - 2;
+  ctx.strokeStyle = `hsla(${hue},70%,55%,0.18)`;
+  ctx.lineWidth = 1;
+  ctx.setLineDash([6, 8]);
+  ctx.beginPath();
+  ctx.moveTo(20, impactLineY);
+  ctx.lineTo(W - 20, impactLineY);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Balls
+  for (const ball of balls) {
+    const tti = timeToImpact(ball);
+    const approachFrac = Math.max(0, 1 - tti / 0.5); // 0..1 as ball approaches
+
+    // Trail
+    for (let ti = 0; ti < ball.trail.length; ti++) {
+      const t = ball.trail[ti];
+      const alpha = (ti / ball.trail.length) * 0.4 * approachFrac;
+      const tr = BALL_R * (ti / ball.trail.length) * 0.7;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = ball.isSplit
+        ? `hsl(${(hue+120)%360},90%,60%)`
+        : `hsl(${hue},90%,65%)`;
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, tr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Pre-impact ring
+    if (tti <= PERFECT_WINDOW && tti > 0 && ball.vy > 0) {
+      const ringAlpha = approachFrac * 0.7;
+      const ringR = BALL_R + 8 + (1 - approachFrac) * 20;
+      ctx.save();
+      ctx.globalAlpha = ringAlpha;
+      ctx.strokeStyle = ball._perfectHit
+        ? `hsl(60,100%,65%)`
+        : `hsl(${hue},80%,60%)`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(ball.x, ball.y, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Ball glow (ramps as approaching)
+    const glowR = BALL_R + 6 + approachFrac * 12;
+    const glowAlpha = 0.15 + approachFrac * 0.35;
+    const ballHue = ball.isSplit ? (hue + 120) % 360 : hue;
+    const grd = ctx.createRadialGradient(ball.x, ball.y, 0, ball.x, ball.y, glowR * 2);
+    grd.addColorStop(0, `hsla(${ballHue},90%,75%,${glowAlpha})`);
+    grd.addColorStop(1, `hsla(${ballHue},90%,60%,0)`);
+    ctx.save();
+    ctx.fillStyle = grd;
+    ctx.beginPath();
+    ctx.arc(ball.x, ball.y, glowR * 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Ball body
+    const feintBright = (feintFlash && !ball.isSplit) ? 85 : 65;
+    ctx.save();
+    ctx.shadowColor = `hsl(${ballHue},100%,70%)`;
+    ctx.shadowBlur = 14 + approachFrac * 10;
+    ctx.fillStyle = `hsl(${ballHue},90%,${feintBright}%)`;
+    ctx.beginPath();
+    ctx.arc(ball.x, ball.y, BALL_R, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Paddle
+  const halfW = PADDLE_W_BASE / 2;
+  if (isPaddleSolid) {
+    // Solid paddle — glow
+    ctx.save();
+    ctx.shadowColor = `hsl(${hue},100%,60%)`;
+    ctx.shadowBlur = 18;
+    const pGrad = ctx.createLinearGradient(paddleX - halfW, 0, paddleX + halfW, 0);
+    pGrad.addColorStop(0, `hsl(${hue},90%,45%)`);
+    pGrad.addColorStop(0.5, `hsl(${hue},100%,70%)`);
+    pGrad.addColorStop(1, `hsl(${hue},90%,45%)`);
+    ctx.fillStyle = pGrad;
+    ctx.beginPath();
+    ctx.roundRect(paddleX - halfW, paddleY, PADDLE_W_BASE, PADDLE_H, 7);
+    ctx.fill();
+    ctx.restore();
+  } else {
+    // Ghost paddle — dashed outline
+    ctx.save();
+    ctx.globalAlpha = 0.45;
+    ctx.strokeStyle = `hsl(${hue},70%,55%)`;
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.roundRect(paddleX - halfW, paddleY, PADDLE_W_BASE, PADDLE_H, 7);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  // HUD
+  drawHUD(W, H);
+}
+
+function drawHUD(W, H) {
+  // Score
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  ctx.font = 'bold 28px system-ui';
+  ctx.textAlign = 'center';
+  ctx.fillText(score, W / 2, 44);
+
+  // Best
+  ctx.fillStyle = 'rgba(200,180,255,0.6)';
+  ctx.font = '13px system-ui';
+  ctx.fillText('BEST ' + highScore, W / 2, 62);
+
+  // Phase
+  ctx.fillStyle = `hsl(${hue},70%,60%)`;
+  ctx.font = '12px system-ui';
+  ctx.textAlign = 'left';
+  ctx.fillText('PHASE ' + phase, 16, 30);
+
+  // Hits
+  ctx.fillStyle = 'rgba(180,180,220,0.5)';
+  ctx.font = '12px system-ui';
+  ctx.fillText('HITS ' + hits, 16, 46);
+
+  // State label (SOLID / GHOST)
+  ctx.textAlign = 'right';
+  if (isPaddleSolid) {
+    ctx.fillStyle = `hsl(${hue},80%,65%)`;
+    ctx.font = 'bold 12px system-ui';
+    ctx.fillText('● SOLID', W - 14, 30);
+  } else {
+    ctx.fillStyle = 'rgba(180,160,255,0.5)';
+    ctx.font = '12px system-ui';
+    ctx.fillText('○ GHOST', W - 14, 30);
+  }
+
+  // Pulse meter bar
+  const pmBarW = 110;
+  const pmBarH = 7;
+  const pmX = W / 2 - pmBarW / 2;
+  const pmY = 75;
+  ctx.fillStyle = 'rgba(255,255,255,0.07)';
+  ctx.beginPath();
+  ctx.roundRect(pmX, pmY, pmBarW, pmBarH, 4);
+  ctx.fill();
+
+  const fillFrac = pulseMeter / PULSE_METER_MAX;
+  if (fillFrac > 0) {
+    const pmGrad = ctx.createLinearGradient(pmX, 0, pmX + pmBarW, 0);
+    pmGrad.addColorStop(0, `hsl(${hue},90%,55%)`);
+    pmGrad.addColorStop(1, `hsl(${(hue+60)%360},100%,70%)`);
+    ctx.fillStyle = pmGrad;
+    ctx.save();
+    if (pulseReady) {
+      ctx.shadowColor = `hsl(${hue},100%,65%)`;
+      ctx.shadowBlur = 10;
+    }
+    ctx.beginPath();
+    ctx.roundRect(pmX, pmY, pmBarW * fillFrac, pmBarH, 4);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  ctx.fillStyle = 'rgba(180,160,255,0.4)';
+  ctx.font = '10px system-ui';
+  ctx.textAlign = 'center';
+  ctx.fillText(pulseReady ? '★ PULSE READY ★' : 'PULSE', W / 2, pmY + pmBarH + 12);
+
+  // Perfect label
+  if (lastPerfectLabelTimer > 0) {
+    const alpha = Math.min(1, lastPerfectLabelTimer * 2);
+    const yOff = (1 - lastPerfectLabelTimer) * 30;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = '#ffd060';
+    ctx.font = 'bold 22px system-ui';
+    ctx.textAlign = 'center';
+    ctx.shadowColor = '#ffaa00';
+    ctx.shadowBlur = 16;
+    ctx.fillText(lastPerfectLabel, W / 2, H / 2 - 60 - yOff);
+    ctx.restore();
+  }
+
+  // Combo label
+  if (comboLabelTimer > 0) {
+    const alpha = Math.min(1, comboLabelTimer * 2);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = `hsl(${hue},90%,70%)`;
+    ctx.font = 'bold 16px system-ui';
+    ctx.textAlign = 'center';
+    ctx.fillText(comboLabel, W / 2, H / 2 - 36);
+    ctx.restore();
+  }
+
+  // Phase label
+  if (phaseLabelTimer > 0) {
+    const alpha = Math.min(1, phaseLabelTimer);
+    const pulse = 1 + Math.sin(phaseLabelTimer * 8) * 0.05;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.font = `bold ${Math.round(20 * pulse)}px system-ui`;
+    ctx.fillStyle = `hsl(${hue},90%,65%)`;
+    ctx.textAlign = 'center';
+    ctx.shadowColor = `hsl(${hue},100%,60%)`;
+    ctx.shadowBlur = 12;
+    ctx.fillText(phaseLabel, W / 2, H * 0.35);
+    ctx.restore();
+  }
+
+  // Slow-mo indicator
+  if (slowMoTimer > 0) {
+    ctx.save();
+    ctx.globalAlpha = 0.6;
+    ctx.fillStyle = `hsl(${hue},100%,70%)`;
+    ctx.font = 'bold 14px system-ui';
+    ctx.textAlign = 'center';
+    ctx.fillText('S L O W   M O', W / 2, 105);
+    ctx.restore();
+  }
+}
+
+function drawStartScreen(W, H) {
+  // Overlay
+  ctx.fillStyle = 'rgba(5,5,20,0.7)';
+  ctx.fillRect(0, 0, W, H);
+
+  // Title glow
+  const pulseT = Date.now() / 1000;
+  const titlePulse = 1 + Math.sin(pulseT * 2) * 0.02;
+
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.shadowColor = `hsl(${hue},100%,60%)`;
+  ctx.shadowBlur = 30;
+  ctx.fillStyle = `hsl(${hue},90%,70%)`;
+  ctx.font = `bold ${Math.round(52 * titlePulse)}px system-ui`;
+  ctx.fillText('PULSE', W / 2, H / 2 - 60);
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  ctx.shadowBlur = 8;
+  ctx.font = `bold ${Math.round(36 * titlePulse)}px system-ui`;
+  ctx.fillText('PADDLE', W / 2, H / 2 - 18);
+  ctx.restore();
+
+  // Subtitle
+  ctx.fillStyle = 'rgba(180,170,220,0.75)';
+  ctx.font = '15px system-ui';
+  ctx.textAlign = 'center';
+  ctx.fillText('Toggle SOLID ↔ GHOST to bounce', W / 2, H / 2 + 22);
+
+  // Tap to start (blinking)
+  const blink = Math.sin(pulseT * 3) > 0;
+  if (blink) {
+    ctx.save();
+    ctx.fillStyle = `hsl(${hue},80%,70%)`;
+    ctx.font = 'bold 18px system-ui';
+    ctx.textAlign = 'center';
+    ctx.shadowColor = `hsl(${hue},80%,60%)`;
+    ctx.shadowBlur = 10;
+    ctx.fillText('▶  TAP TO START', W / 2, H / 2 + 60);
+    ctx.restore();
+  }
+
+  // Best score
+  if (highScore > 0) {
+    ctx.fillStyle = 'rgba(200,180,255,0.5)';
+    ctx.font = '13px system-ui';
+    ctx.textAlign = 'center';
+    ctx.fillText('BEST ' + highScore, W / 2, H / 2 + 95);
+  }
+}
+
+function drawGameOverScreen(W, H) {
+  // Dim overlay
+  ctx.fillStyle = 'rgba(5,5,20,0.75)';
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.textAlign = 'center';
+
+  // Game Over title
+  ctx.save();
+  ctx.shadowColor = 'rgba(200,50,80,0.8)';
+  ctx.shadowBlur = 24;
+  ctx.fillStyle = '#ff5070';
+  ctx.font = 'bold 44px system-ui';
+  ctx.fillText('GAME OVER', W / 2, H / 2 - 70);
+  ctx.restore();
+
+  // Score
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  ctx.font = 'bold 32px system-ui';
+  ctx.fillText(score, W / 2, H / 2 - 20);
+
+  ctx.fillStyle = 'rgba(200,180,255,0.6)';
+  ctx.font = '14px system-ui';
+  ctx.fillText('SCORE', W / 2, H / 2 + 2);
+
+  // Best
+  ctx.fillStyle = '#ffd060';
+  ctx.font = 'bold 18px system-ui';
+  ctx.fillText('BEST  ' + highScore, W / 2, H / 2 + 34);
+
+  // Phase reached
+  ctx.fillStyle = `hsl(${hue},70%,60%)`;
+  ctx.font = '14px system-ui';
+  ctx.fillText('Reached Phase ' + phase + '  ·  ' + hits + ' hits', W / 2, H / 2 + 58);
+
+  // Tap to retry (blinking)
+  const pulseT = Date.now() / 1000;
+  const blink = Math.sin(pulseT * 3) > 0;
+  if (blink) {
+    ctx.save();
+    ctx.fillStyle = `hsl(${hue},80%,70%)`;
+    ctx.font = 'bold 18px system-ui';
+    ctx.shadowColor = `hsl(${hue},80%,60%)`;
+    ctx.shadowBlur = 10;
+    ctx.fillText('▶  TAP TO RETRY', W / 2, H / 2 + 100);
+    ctx.restore();
+  }
+}
+
+// ── rAF loop ──────────────────────────────────────────────────────────────────
+function loop(ts) {
+  update(ts);
+  draw();
+  requestAnimationFrame(loop);
+}
+
+requestAnimationFrame(loop);
+
+// Handle resize
+window.addEventListener('resize', () => {
+  resizeCanvas();
+});
+
+})();
+</script>
+</body>
+</html>
